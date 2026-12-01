@@ -1,0 +1,23 @@
+[package]
+name = "wavers"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+description = "Modern WiFi analyzer for Linux"
+
+[dependencies]
+wavers-core.workspace = true
+wavers-ie.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+eframe = { version = "0.37", features = ["persistence"] }
+egui = "0.37"
+egui_extras = "0.37"
+egui_plot = "0.38"
+egui_table = "0.11"
+rfd = "0.18"
+ureq = "3"
+crossbeam-channel = "0.5"
+libc = "0.2"
+image = { version = "0.25", default-features = false, features = ["png"] }
