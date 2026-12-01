@@ -1,0 +1,21 @@
+[package]
+name = "wavers-core"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[dependencies]
+wavers-ie.workspace = true
+anyhow.workspace = true
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+crossbeam-channel.workspace = true
+netlink-sys = { version = "0.9", default-features = false }
+libc = "0.2"
+directories = "6"
+
+[dev-dependencies]
+insta = { version = "1", features = ["json"] }
+wavers-ie.workspace = true
