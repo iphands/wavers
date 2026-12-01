@@ -1,0 +1,13 @@
+[package]
+name = "xtask"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+publish = false
+
+[dependencies]
+wavers-core.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+wavers-ie.workspace = true
