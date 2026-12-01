@@ -888,7 +888,9 @@ impl eframe::App for App {
         if self.settings.sidebar_visible {
             egui::Panel::left("sidebar").resizable(true).default_size(190.0).min_size(130.0).show(ui, |ui| super::sidebar::show(self, ui));
         }
-        egui::Panel::bottom("tabs").resizable(true).default_size(380.0).min_size(200.0).show(ui, |ui| self.tabs(ui));
+        // Default: about two thirds of the space below the toolbar (a dragged size is remembered).
+        let tabs_h = (ui.available_height() * 0.65).max(460.0);
+        egui::Panel::bottom("tabs").resizable(true).default_size(tabs_h).min_size(200.0).show(ui, |ui| self.tabs(ui));
         egui::CentralPanel::default().show(ui, |ui| {
             self.banners(ui);
             self.filter_bar(ui);
