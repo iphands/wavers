@@ -1,0 +1,10 @@
+wavers is a Rust rewrite of WaveScope (https://github.com/yurividal/WaveScope),
+Copyright (c) 2026 WaveScope Contributors, MIT License. The analysis rules,
+issue checks, channel tables, field registry, column profiles, graph design and
+colour palette are ported from WaveScope.
+
+assets/oui.tsv is generated from the IEEE Registration Authority MA-L public
+listing (https://standards-oui.ieee.org/oui/oui.csv) by `cargo xtask gen-oui`.
+
+WaveScope's vendor logo images are not included: they carry no licence or
+provenance information. wavers draws monogram chips instead.

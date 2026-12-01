@@ -1,0 +1,12 @@
+[package]
+name = "wavers-ie"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+description = "Panic-free IEEE 802.11 Information Element decoder"
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+proptest = "1"

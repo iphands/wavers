@@ -1,0 +1,19 @@
+[workspace]
+resolver = "3"
+members = ["crates/wavers-ie"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT"
+version = "0.1.0"
+
+[workspace.dependencies]
+wavers-ie = { path = "crates/wavers-ie" }
+wavers-core = { path = "crates/wavers-core" }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+crossbeam-channel = "0.5"
+clap = { version = "4", features = ["derive"] }
