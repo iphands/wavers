@@ -52,6 +52,7 @@ pub enum MenuAction {
     Compare,
     Find(MacAddr),
     Details(MacAddr),
+    Plan(MacAddr),
 }
 
 impl Delegate<'_> {
@@ -281,6 +282,9 @@ fn context_menu(app: &App, ui: &mut Ui, b: &Bss, _clicked: &Column) -> Option<Me
     if ui.button("\u{1f50a} Find this AP\u{2026}").clicked() {
         out = Some(MenuAction::Find(b.bssid));
     }
+    if ui.button("\u{1f3af} Plan channel for this AP\u{2026}").clicked() {
+        out = Some(MenuAction::Plan(b.bssid));
+    }
     if ui.button("\u{2139} View details").clicked() {
         out = Some(MenuAction::Details(b.bssid));
     }
@@ -312,6 +316,10 @@ pub fn apply_menu(app: &mut App, a: MenuAction) {
             app.dialogs.compare = Some(sel);
         }
         MenuAction::Find(m) => super::dialogs::open_find(app, m),
+        MenuAction::Plan(m) => {
+            super::planner::set_target(app, m);
+            app.tab = Tab::Planner;
+        }
         MenuAction::Details(m) => {
             app.select_only(&[m]);
             app.tab = Tab::Details;

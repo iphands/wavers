@@ -298,7 +298,11 @@ fn general_page(app: &mut App, ui: &mut Ui) {
         }
         ui.end_row();
         ui.label("Data source");
-        ui.label(if app.source_name == "demo" { "built-in demo scene (recorded frames)".to_string() } else { format!("{} (kernel scan cache via netlink)", app.source_name) });
+        ui.label(if app.source_name == "demo" {
+            "built-in demo scene (recorded frames)".to_string()
+        } else {
+            format!("{} (kernel scan cache via netlink)", app.source_name)
+        });
         ui.end_row();
         ui.label("Settings file");
         ui.add(egui::Label::new(RichText::new(app.paths.settings().display().to_string()).monospace().weak()).truncate());

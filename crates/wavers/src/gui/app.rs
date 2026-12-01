@@ -33,10 +33,11 @@ pub enum Tab {
     Issues,
     Details,
     Connection,
+    Planner,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [Tab::Graph, Tab::History, Tab::Issues, Tab::Details, Tab::Connection];
+    pub const ALL: [Tab; 6] = [Tab::Graph, Tab::History, Tab::Planner, Tab::Issues, Tab::Details, Tab::Connection];
     fn index(self) -> usize {
         Tab::ALL.iter().position(|t| *t == self).unwrap()
     }
@@ -77,7 +78,7 @@ pub struct App {
     pub ssid_colors: HashMap<Vec<u8>, Color32>,
     pub history: HashMap<MacAddr, VecDeque<(f64, f32)>>,
     pub hidden_cols: HashSet<&'static str>,
-    t0: Instant,
+    pub t0: Instant,
     dirty: bool,
 
     // filters
@@ -96,6 +97,7 @@ pub struct App {
     pub tab: Tab,
     pub graph: GraphState,
     pub dialogs: Dialogs,
+    pub planner: super::planner::PlannerState,
     pub beeper: ToneBeeper,
     pub last_dark: bool,
     /// Dev/README hook: WAVERS_SCREENSHOT=<png> saves the window after a few scans and exits.
@@ -167,7 +169,7 @@ impl App {
                 None
             }
         };
-        let tab = Tab::ALL[settings.tab.min(4)];
+        let tab = Tab::ALL[settings.tab.min(Tab::ALL.len() - 1)];
         Self {
             paths,
             settings,
@@ -204,6 +206,7 @@ impl App {
             tab,
             graph: GraphState::default(),
             dialogs: Dialogs::default(),
+            planner: Default::default(),
             beeper: ToneBeeper::new(),
             last_dark: true,
             screenshot: std::env::var_os("WAVERS_SCREENSHOT").map(|p| (PathBuf::from(p), false)),
@@ -221,6 +224,7 @@ impl App {
                 "issues" => Tab::Issues,
                 "details" => Tab::Details,
                 "connection" => Tab::Connection,
+                "planner" => Tab::Planner,
                 _ => Tab::Graph,
             };
         }
@@ -228,6 +232,10 @@ impl App {
             && let Ok(m) = m.parse::<MacAddr>()
         {
             self.select_only(&[m]);
+            if self.tab == Tab::Planner {
+                self.planner.target = Some(m);
+                self.planner.recording = true;
+            }
         }
         if let Ok(d) = std::env::var("WAVERS_SCREENSHOT_DIALOG") {
             match d.as_str() {
@@ -241,7 +249,8 @@ impl App {
 
     fn screenshot_tick(&mut self, ctx: &egui::Context) {
         let Some((path, requested)) = &mut self.screenshot else { return };
-        if *requested || self.snap.generation < 3 {
+        let after: u64 = std::env::var("WAVERS_SCREENSHOT_AFTER").ok().and_then(|v| v.parse().ok()).unwrap_or(3);
+        if *requested || self.snap.generation < after {
             ctx.request_repaint_after(Duration::from_millis(200));
             return;
         }
@@ -358,6 +367,9 @@ impl App {
             for b in self.aps.iter().filter(|b| !b.lingering) {
                 let q = self.history.entry(b.bssid).or_default();
                 q.push_back((t, b.dbm_exact.unwrap_or(b.dbm() as f32)));
+            }
+            if self.planner.recording {
+                super::planner::ingest(&mut self.planner, &self.aps, t);
             }
             self.history.retain(|_, q| {
                 while q.front().is_some_and(|(x, _)| t - x > HISTORY_SECS) {
@@ -752,6 +764,13 @@ impl App {
                     }
                     Tab::Details => "\u{2139} Details".into(),
                     Tab::Connection => "\u{1f517} Connection".into(),
+                    Tab::Planner => {
+                        if self.planner.recording {
+                            "\u{23fa} Channel Planner".into()
+                        } else {
+                            "\u{1f3af} Channel Planner".into()
+                        }
+                    }
                 };
                 if ui.selectable_label(self.tab == t, name).clicked() && self.tab != t {
                     self.tab = t;
@@ -811,6 +830,7 @@ impl App {
             Tab::Issues => super::tabs::issues(self, ui),
             Tab::Details => super::tabs::details(self, ui),
             Tab::Connection => super::tabs::connection(self, ui),
+            Tab::Planner => super::planner::show(self, ui),
         }
     }
 }

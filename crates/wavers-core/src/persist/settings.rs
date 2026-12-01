@@ -64,6 +64,7 @@ pub struct Settings {
     /// Directory with `<domain>.png` vendor logos + `vendor_urls.json`.
     pub vendor_icon_dir: Option<PathBuf>,
     pub imported_wavescope: bool,
+    pub planner: crate::planner::PlanOptions,
 }
 
 impl Default for Settings {
@@ -83,6 +84,7 @@ impl Default for Settings {
             tab: 0,
             vendor_icon_dir: None,
             imported_wavescope: false,
+            planner: crate::planner::PlanOptions::default(),
         }
     }
 }

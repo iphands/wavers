@@ -10,4 +10,5 @@ pub mod fields;
 pub mod issues;
 pub mod model;
 pub mod persist;
+pub mod planner;
 pub mod vendor;

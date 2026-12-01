@@ -121,7 +121,8 @@ fn block(center: u16, bw: u16) -> (u16, Vec<u16>) {
     (center, (0..n).map(|i| first + 4 * i).collect())
 }
 
-fn blocks(band: Band, bw: u16) -> Vec<(u16, Vec<u16>)> {
+/// Standard bonded blocks `(centre channel index, primary channels)` for a width.
+pub fn band_blocks(band: Band, bw: u16) -> Vec<(u16, Vec<u16>)> {
     let centres: Vec<u16> = match (band, bw) {
         (Band::G5, 40) => vec![38, 46, 54, 62, 102, 110, 118, 126, 134, 142, 151, 159, 167, 175],
         (Band::G5, 80) => vec![42, 58, 106, 122, 138, 155, 171],
@@ -160,7 +161,7 @@ pub fn bonded_block(band: Band, primary: u16, bw_mhz: u16, center_mhz: Option<u3
             return (cf, chans);
         }
     }
-    for (c, chans) in blocks(band, bw_mhz) {
+    for (c, chans) in band_blocks(band, bw_mhz) {
         if chans.contains(&primary) {
             return (band.index_freq(c).unwrap_or(pf), chans);
         }

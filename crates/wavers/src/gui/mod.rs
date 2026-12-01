@@ -4,6 +4,7 @@ mod app;
 mod dialogs;
 mod graph;
 mod history;
+mod planner;
 mod sidebar;
 mod table;
 mod tabs;

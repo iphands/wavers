@@ -1,0 +1,19 @@
+---
+source: crates/wavers-core/tests/planner.rs
+expression: "(plan.spot_names.clone(), rows, plan.summary(s.width_mhz))"
+---
+[
+  [
+    "Segment 1",
+    "Upstairs"
+  ],
+  [
+    "100–112  score  84.4 avg  -87.2 worst  -87.2 dfs top Contoso-Corp",
+    "116–128  score  79.9 avg  -85.0 worst  -84.9 dfs top Contoso-Corp",
+    "132–144  score  69.7 avg  -79.9 worst  -79.8 dfs top NETGEAR42",
+    "52–64    score  50.7 avg  -70.3 worst  -70.3 dfs top ASUS_RT-BE96U",
+    "149–161  score  40.3 avg  -65.2 worst  -65.1 current top Fabrikam-Studio",
+    "36–48    score  25.0 avg  -57.5 worst  -57.5 top Bean & Leaf Café"
+  ],
+  "Move to channel 100–112 (80 MHz, primary ch 100): score 84 vs 40 on the current channel 149–161, about 22 dB less interference. Current channel: mainly Fabrikam-Studio (-65 dBm). New channel: mainly Contoso-Corp (-87 dBm). Note: this is a DFS channel (radar detection may delay or interrupt it)."
+]

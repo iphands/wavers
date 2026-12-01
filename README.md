@@ -19,6 +19,13 @@ A Wi-Fi analyzer for Linux, written in Rust. It is a rewrite of
 - **Details and Connection tabs.** Every decoded element, plus link telemetry:
   PHY rate (MCS/NSS/GI), per-chain signal, SNR, channel-busy % and TX
   retry/fail rate.
+- **Channel Planner.** Pick the AP to optimise and record while walking the
+  house, marking rooms if you like (unmarked walks are split into 30 s
+  segments). Every channel the AP could use in its band, at its current width,
+  is ranked by the neighbour interference heard across all spots. Each spot
+  counts equally, and a radio carrying several SSIDs counts once. You get a
+  recommendation to move or to stay, the suggested primary channel for wide
+  blocks, and the neighbours to blame. Surveys can be saved and reopened.
 - **Tools.** Find AP (audio beeper), Compare, channel allocation charts,
   session save/open (WaveScope sessions open too) and CSV export.
 
