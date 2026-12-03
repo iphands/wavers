@@ -80,6 +80,21 @@ pub enum Cmd {
         #[arg(long)]
         fixture: Option<std::path::PathBuf>,
     },
+    /// Rank channels for one AP from a single live snapshot (see the GUI's Channel Planner).
+    Plan {
+        /// Target BSSID (default: the AP we are associated with).
+        #[arg(short, long)]
+        target: Option<String>,
+        #[arg(short, long)]
+        iface: Option<String>,
+        /// Show the interferers behind every candidate.
+        #[arg(short, long)]
+        verbose: bool,
+        /// Record for this many seconds (requesting a rescan about every 8 s)
+        /// instead of ranking a single snapshot.
+        #[arg(long, default_value_t = 0)]
+        secs: u64,
+    },
     /// Show link statistics for the current association.
     Link {
         #[arg(short, long)]
@@ -155,6 +170,67 @@ pub fn run(cmd: Cmd) -> Result<()> {
             }
         }
         Cmd::Watch { .. } => unreachable!(),
+        Cmd::Plan { target, iface, verbose, secs } => {
+            use std::sync::Arc;
+            use std::time::{Duration, Instant};
+            use wavers_core::engine::post::post_process;
+            use wavers_core::planner::{PlanOptions, Survey, plan, plan_live};
+            let ifc = pick_iface(&mut be, iface.as_deref())?;
+            let oui = wavers_core::vendor::OuiDb::load(None);
+            let snapshot = |be: &mut Nl80211Backend| -> Result<Vec<Arc<wavers_core::model::Bss>>> {
+                let mut aps: Vec<_> = be.scan_dump(ifc.ifindex)?.iter().map(|r| derive(r, &ifc.name)).collect();
+                post_process(&mut aps, &oui);
+                Ok(aps.into_iter().map(Arc::new).collect())
+            };
+            let aps = snapshot(&mut be)?;
+            let t = match target {
+                Some(t) => t.parse()?,
+                None => aps.iter().find(|b| b.associated).map(|b| b.bssid).context("not associated; pass --target")?,
+            };
+            let b = aps.iter().find(|b| b.bssid == t).context("target not in scan cache")?.clone();
+            let p = if secs == 0 {
+                plan_live(&aps, t, &PlanOptions::default()).context("target band unknown")?
+            } else {
+                let mut s = Survey::new(&b).context("target band unknown")?;
+                s.mark_spot("here", 0.0);
+                let start = Instant::now();
+                let mut last_trigger: Option<Instant> = None;
+                while start.elapsed() < Duration::from_secs(secs) {
+                    if last_trigger.is_none_or(|l| l.elapsed() >= Duration::from_secs(8)) {
+                        let _ = be.trigger_scan(&ifc);
+                        last_trigger = Some(Instant::now());
+                    }
+                    let aps = snapshot(&mut be)?;
+                    s.ingest(&aps, start.elapsed().as_secs_f64());
+                    eprint!("\rrecording {:>3}/{secs} s, {} scans", start.elapsed().as_secs(), s.scan_count());
+                    std::thread::sleep(Duration::from_secs(2));
+                }
+                eprintln!();
+                plan(&s, &PlanOptions::default())
+            };
+            println!("target {} ch {} {} MHz\n", b.display_ssid(), b.channel_span(), b.width_mhz);
+            for c in &p.candidates {
+                println!(
+                    "{:<8} score {:>5.1}  interference {:>6.1} dBm{}",
+                    c.label(),
+                    c.score,
+                    c.avg_dbm,
+                    if c.current { "  (current)" } else { "" }
+                );
+                if verbose {
+                    for x in &c.contributors {
+                        println!(
+                            "           {:>6.1} dBm  ch {:>3}/{} MHz  {}",
+                            x.avg_dbm,
+                            x.channel,
+                            x.width_mhz,
+                            if x.ssid.is_empty() { "<hidden>" } else { &x.ssid }
+                        );
+                    }
+                }
+            }
+            println!("\n{}", p.summary(b.width_mhz));
+        }
         Cmd::Link { iface } => {
             let ifc = pick_iface(&mut be, iface.as_deref())?;
             let bss = be.scan_dump(ifc.ifindex)?;

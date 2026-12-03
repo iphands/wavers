@@ -346,7 +346,18 @@ impl Bss {
         if self.mld_mac.is_some() && self.mld_mac == o.mld_mac {
             return true;
         }
-        self.group_key() == o.group_key() || crate::chan::laa_derived_pair(self.bssid, o.bssid)
+        self.group_key() == o.group_key()
+            || crate::chan::laa_derived_pair(self.bssid, o.bssid)
+            || (self.channel == o.channel
+                && self.width_mhz == o.width_mhz
+                && crate::chan::load_twins(
+                    self.bssid,
+                    o.bssid,
+                    self.chan_util,
+                    o.chan_util,
+                    self.dbm_exact.unwrap_or(self.dbm() as f32),
+                    o.dbm_exact.unwrap_or(o.dbm() as f32),
+                ))
     }
 
     /// Received at about the same level (never mixes exact and estimated).

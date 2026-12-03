@@ -241,6 +241,16 @@ pub fn laa_derived_pair(a: MacAddr, b: MacAddr) -> bool {
     x[1..5] == y[1..5] && (x[5] & 0xf0) == (y[5] & 0xf0)
 }
 
+/// Virtual BSSs of one radio report identical BSS Load and are received at
+/// the same level, even when the vendor's BSSID scheme defeats the address
+/// rules above (e.g. d0:21:f9:58:bc:6c / d2:21:f9:28:bc:6c / d2:21:f9:18:bc:6c).
+/// Requires the same OUI (ignoring the U/L bit), an advertised and equal
+/// channel utilisation, and RSSI within 2 dB.
+pub fn load_twins(a: MacAddr, b: MacAddr, a_util: Option<u8>, b_util: Option<u8>, a_dbm: f32, b_dbm: f32) -> bool {
+    let oui = |m: MacAddr| [m.0[0] & 0xfd, m.0[1], m.0[2]];
+    a != b && oui(a) == oui(b) && a_util.is_some() && a_util == b_util && (a_dbm - b_dbm).abs() <= 2.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -293,6 +303,10 @@ mod tests {
         assert!(laa_derived_pair(m("54:B7:BD:F9:AB:9D"), m("6A:B7:BD:F9:AB:99")));
         assert!(!laa_derived_pair(m("74:11:B2:C7:22:40"), m("74:11:B2:C7:22:50")));
         assert_eq!(group_key(m("5E:22:8B:01:02:37")), m("5C:22:8B:01:02:30"));
+        assert!(load_twins(m("d0:21:f9:58:bc:6c"), m("d2:21:f9:18:bc:6c"), Some(48), Some(48), -74.0, -75.0));
+        assert!(!load_twins(m("d0:21:f9:58:bc:6c"), m("d2:21:f9:18:bc:6c"), None, None, -74.0, -74.0));
+        assert!(!load_twins(m("d0:21:f9:58:bc:6c"), m("d2:21:f9:18:bc:6c"), Some(48), Some(49), -74.0, -74.0));
+        assert!(!load_twins(m("d0:21:f9:58:bc:6c"), m("00:11:22:18:bc:6c"), Some(48), Some(48), -74.0, -74.0));
     }
 
     #[test]

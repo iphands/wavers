@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::chan::{Band, band_blocks, group_key, is_dfs, is_psc, laa_derived_pair};
+use crate::chan::{Band, band_blocks, group_key, is_dfs, is_psc, laa_derived_pair, load_twins};
 use crate::model::{Bss, MacAddr};
 
 pub const FORMAT: &str = "wavers-survey";
@@ -18,6 +18,10 @@ pub const AUTO_SEGMENT_S: f64 = 30.0;
 /// The best candidate must beat the current channel by this many points.
 pub const STAY_MARGIN: f32 = 5.0;
 const FLOOR_DBM: f32 = -100.0;
+/// Share of a wide neighbour's airtime that also occupies its secondary
+/// channels (it sends wide PPDUs only when they are idle; everything else,
+/// including beacons and control frames, stays on its primary 20 MHz).
+pub const SECONDARY_WEIGHT: f64 = 0.5;
 
 fn mw(dbm: f32) -> f64 {
     10f64.powf(dbm as f64 / 10.0)
@@ -56,16 +60,25 @@ impl Neighbor {
         let h = self.width_mhz as f32 / 2.0;
         (self.center_mhz - h, self.center_mhz + h)
     }
+    /// Its primary 20 MHz channel.
+    fn primary(&self, band: Band) -> (f32, f32) {
+        match band.chan_freq(self.channel) {
+            Some(f) => (f as f32 - 10.0, f as f32 + 10.0),
+            None => self.block(),
+        }
+    }
 }
 
-/// Same rule as `analysis::same_radio`, on the stored neighbour data.
-fn same_radio(am: MacAddr, a: &Neighbor, bm: MacAddr, b: &Neighbor) -> bool {
+/// Same rule as `analysis::same_radio`, on the stored neighbour data and the
+/// levels heard in one spot.
+fn same_radio(am: MacAddr, a: &Neighbor, a_dbm: Option<f32>, bm: MacAddr, b: &Neighbor, b_dbm: Option<f32>) -> bool {
     a.channel == b.channel
         && a.width_mhz == b.width_mhz
         && ((a.mld_mac.is_some() && a.mld_mac == b.mld_mac)
             || a.group_key == b.group_key
             || laa_derived_pair(am, bm)
-            || group_key(am) == group_key(bm))
+            || group_key(am) == group_key(bm)
+            || matches!((a_dbm, b_dbm), (Some(x), Some(y)) if load_twins(am, bm, a.util_pct, b.util_pct, x, y)))
 }
 
 /// One place in the house (named by the user, or an automatic time segment).
@@ -440,24 +453,26 @@ struct Radio {
     level_dbm: f32,
     weight: f64,
     block: (f32, f32),
-    width: f32,
+    primary: (f32, f32),
     ssids: usize,
 }
 
-/// Fraction of a radio's power that lands in `[lo, hi]`.
+/// How much of a radio's airtime lands in `[lo, hi]`.
+///
+/// Beacon RSSI is measured on the neighbour's 20 MHz primary, which is also
+/// the per-20 MHz level of its wide transmissions, so no width scaling.
+/// - Overlapping its primary (fully or partly) counts in full: all of its
+///   traffic is there, and a partly overlapping neighbour cannot even share
+///   airtime politely because its frames cannot be decoded.
+/// - Overlapping only its secondary channels counts `SECONDARY_WEIGHT`.
 fn overlap_factor(r: &Radio, lo: f32, hi: f32) -> f64 {
-    let ov = r.block.1.min(hi) - r.block.0.max(lo);
-    if ov <= 0.0 {
-        return 0.0;
-    }
-    let covers_candidate = r.block.0 <= lo && r.block.1 >= hi;
-    if covers_candidate {
-        // A wider neighbour: only its share of power falls into our block.
-        ((hi - lo) / r.width) as f64
-    } else {
-        // Contained in, or partly overlapping, our block: counts in full
-        // (partial overlap cannot even share airtime politely).
+    let ov = |b: (f32, f32)| b.1.min(hi) - b.0.max(lo) > 0.0;
+    if ov(r.primary) {
         1.0
+    } else if ov(r.block) {
+        SECONDARY_WEIGHT
+    } else {
+        0.0
     }
 }
 
@@ -468,19 +483,20 @@ fn spot_radios(s: &Survey, spot: &Spot, opts: &PlanOptions) -> Vec<Radio> {
         .iter()
         .filter_map(|(m, v)| {
             let n = s.neighbors.get(m)?;
-            if *m == s.target || target_info.is_some_and(|t| same_radio(s.target, t, *m, n)) {
+            let level = v.iter().sum::<f32>() / v.len() as f32;
+            if *m == s.target || target_info.is_some_and(|t| same_radio(s.target, t, spot.target_avg(), *m, n, Some(level))) {
                 return None;
             }
             if opts.ignore_own_ssid && !s.target_ssid.is_empty() && n.ssid == s.target_ssid {
                 return None;
             }
-            Some((*m, n, v.iter().sum::<f32>() / v.len() as f32))
+            Some((*m, n, level))
         })
         .collect();
     heard.sort_by(|a, b| b.2.partial_cmp(&a.2).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
     let mut radios: Vec<(Radio, &Neighbor)> = Vec::new();
     for (m, n, level) in heard {
-        if let Some((r, _)) = radios.iter_mut().find(|(r, rn)| same_radio(r.lead, rn, m, n)) {
+        if let Some((r, _)) = radios.iter_mut().find(|(r, rn)| same_radio(r.lead, rn, Some(r.level_dbm), m, n, Some(level))) {
             r.ssids += 1;
             if let Some(u) = n.util_pct {
                 r.weight = r.weight.max((u as f64 / 100.0).clamp(0.1, 1.0));
@@ -488,7 +504,7 @@ fn spot_radios(s: &Survey, spot: &Spot, opts: &PlanOptions) -> Vec<Radio> {
             continue;
         }
         let weight = n.util_pct.map_or(0.5, |u| (u as f64 / 100.0).clamp(0.1, 1.0));
-        radios.push((Radio { lead: m, level_dbm: level, weight, block: n.block(), width: n.width_mhz as f32, ssids: 1 }, n));
+        radios.push((Radio { lead: m, level_dbm: level, weight, block: n.block(), primary: n.primary(s.band), ssids: 1 }, n));
     }
     radios.into_iter().map(|(r, _)| r).collect()
 }

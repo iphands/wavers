@@ -259,3 +259,45 @@ fn negligible_neighbours_are_not_named() {
     assert!(c.contributors.is_empty());
     assert!(!p.summary(20).contains("Faint"));
 }
+
+#[test]
+fn wide_neighbour_covering_the_channel_counts_in_full() {
+    let t = target24();
+    let mut wide = ap("ea:cd:15:42:fc:92", 2437, -66.0, "");
+    wide.width_mhz = 40;
+    wide.center_mhz = Some(2447); // ch 6 primary, secondary above: occupies 6-10
+    let narrow = ap("ea:cd:15:42:fc:92", 2437, -66.0, "");
+    let lvl = |n: &Bss| {
+        let mut s = Survey::new(&t).unwrap();
+        record(&mut s, "x", &[t.clone(), n.clone()], 0.0, 1);
+        plan(&s, &PlanOptions::default()).candidates.into_iter().find(|c| c.channels == vec![6]).unwrap().avg_dbm
+    };
+    assert!((lvl(&wide) - lvl(&narrow)).abs() < 0.01);
+    // It also reaches ch 11 (2452-2472) through its secondary, at half weight,
+    // so ch 11 beats ch 6 where it sits on our primary.
+    let mut s = Survey::new(&t).unwrap();
+    record(&mut s, "x", &[t.clone(), wide], 0.0, 1);
+    let p = plan(&s, &PlanOptions::default());
+    let get = |ch: u16| p.candidates.iter().find(|c| c.channels == vec![ch]).unwrap();
+    assert_eq!(get(11).contributors.len(), 1);
+    assert!((get(6).avg_dbm - get(11).avg_dbm - 10.0 * 2f32.log10()).abs() < 0.05);
+    assert!(get(11).score > get(6).score);
+}
+
+#[test]
+fn load_twins_are_one_radio() {
+    // Ubiquiti-style virtual BSSIDs that differ in octet 4
+    let t = target24();
+    let mut v = vec![t.clone()];
+    for (m, ss) in [("d0:21:f9:58:bc:6c", "IOT"), ("d2:21:f9:28:bc:6c", "WiFi"), ("d2:21:f9:18:bc:6c", "Kids")] {
+        let mut b = ap(m, 2412, -74.0, ss);
+        b.chan_util = Some(48);
+        v.push(b);
+    }
+    let mut s = Survey::new(&t).unwrap();
+    record(&mut s, "x", &v, 0.0, 1);
+    let p = plan(&s, &PlanOptions::default());
+    let c = p.candidates.iter().find(|c| c.channels == vec![1]).unwrap();
+    assert_eq!(c.contributors.len(), 1);
+    assert_eq!(c.contributors[0].ssid_count, 3);
+}
