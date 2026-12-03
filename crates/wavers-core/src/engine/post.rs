@@ -125,11 +125,16 @@ struct Sticky {
     wgen_inferred: bool,
     country: Option<String>,
     center: Option<u32>,
+    /// Frequency the fields were learned on; a channel switch resets them.
+    freq: u32,
 }
 
 impl StickyCache {
     pub fn apply(&mut self, b: &mut Bss) {
         let e = self.m.entry(b.bssid).or_default();
+        if e.freq != b.freq_mhz {
+            *e = Sticky { freq: b.freq_mhz, ..Default::default() };
+        }
         if b.width_mhz > 20 || e.width == 0 {
             e.width = b.width_mhz;
         } else if b.width_mhz <= 20 && e.width > b.width_mhz && !b.decoded {

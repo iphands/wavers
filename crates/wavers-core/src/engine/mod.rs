@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 
 use crate::analysis::{ChannelStatsMap, compute_channel_stats, find_bss_color_collisions};
-use crate::backend::{IfaceInfo, IfaceType, ScanBackend, TriggerOutcome};
+use crate::backend::{IfaceInfo, IfaceType, RawBss, ScanBackend, TriggerOutcome};
 use crate::derive::derive;
 use crate::issues::{Issue, IssueSettings, detect_issues};
 use crate::model::{Bss, MacAddr};
@@ -170,7 +170,10 @@ impl Engine {
                     continue;
                 }
             };
-            let assoc = raws.iter().find(|r| r.associated()).map(|r| (r.bssid, r.freq_mhz));
+            let raws = collapse_by_bssid(raws);
+            // The survey lookup wants the channel we are on now; a just-switched
+            // AP's scan entry may still be the old one.
+            let assoc = raws.iter().find(|r| r.associated()).map(|r| (r.bssid, ifc.freq_mhz.unwrap_or(r.freq_mhz)));
             let mut decoded: Vec<Bss> = raws.iter().map(|r| derive(r, &ifc.name)).collect();
             if let Some((bssid, freq)) = assoc
                 && let Ok(Some(st)) = self.backend.station(ifc.ifindex, bssid)
@@ -213,6 +216,51 @@ impl Engine {
         snap.aps = aps.into_iter().map(Arc::new).collect();
         snap
     }
+}
+
+/// Collapse one interface's scan dump to one entry per BSSID.
+///
+/// cfg80211 keys its BSS table by BSSID *and* channel, and when an AP we are
+/// associated with switches channel the old entry keeps the "associated"
+/// status while a fresh, status-less entry appears on the new channel. Keep
+/// the most recently seen entry, and if any duplicate was associated, carry
+/// that status over to it. Order of first appearance is preserved. MLO links
+/// have distinct BSSIDs, so they are never merged here.
+pub fn collapse_by_bssid(raws: Vec<RawBss>) -> Vec<RawBss> {
+    fn newer(a: &RawBss, b: &RawBss) -> bool {
+        match (a.last_seen_boottime_ns, b.last_seen_boottime_ns) {
+            (Some(x), Some(y)) if x != y => return x > y,
+            (Some(_), Some(_)) => {}
+            _ => {
+                let age = |r: &RawBss| r.seen_ms_ago.map_or(u64::MAX, u64::from);
+                if age(a) != age(b) {
+                    return age(a) < age(b);
+                }
+            }
+        }
+        // Equal recency: prefer the associated one.
+        a.associated() && !b.associated()
+    }
+    let mut out: Vec<RawBss> = Vec::with_capacity(raws.len());
+    let mut idx: HashMap<MacAddr, usize> = HashMap::new();
+    for r in raws {
+        match idx.get(&r.bssid) {
+            None => {
+                idx.insert(r.bssid, out.len());
+                out.push(r);
+            }
+            Some(&i) => {
+                let status = [&out[i], &r].into_iter().find(|x| x.associated()).and_then(|x| x.status);
+                if newer(&r, &out[i]) {
+                    out[i] = r;
+                }
+                if status.is_some() {
+                    out[i].status = status;
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Handle to a running engine thread.
